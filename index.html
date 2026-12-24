@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Moonlit Sakura 3D</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #030308; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, scale;
+
+function resize() {
+  W = canvas.width = innerWidth;
+  H = canvas.height = innerHeight;
+  scale = Math.min(W, H) * 0.22;
+  ctx.font = `bold ${Math.max(8, Math.floor(scale * 0.055))}px monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+}
+addEventListener('resize', resize);
+resize();
+
+const pts = [];
+
+// 1. Generate 3D Sakura flowers in bouquet dome
+const flowerCenters = [];
+for (let i = 0; i < 24; i++) {
+  const phi = Math.acos(1 - ((i + 0.5) / 24) * 0.68);
+  const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+  const r = 1.25;
+  flowerCenters.push({
+    x: r * Math.sin(phi) * Math.cos(theta),
+    y: -r * Math.cos(phi) + 0.15,
+    z: r * Math.sin(phi) * Math.sin(theta),
+    rot: i * 1.1
+  });
+}
+
+flowerCenters.forEach(fc => {
+  // Green stem for each flower
+  for (let s = 0; s <= 18; s++) {
+    const t = s / 18;
+    pts.push({
+      x: fc.x * (1 - t * 0.85),
+      y: fc.y + t * (1.85 - fc.y),
+      z: fc.z * (1 - t * 0.85),
+      c: '#388e5a', ch: '|', size: 0.85
+    });
+  }
+
+  // Five-petal blossom geometry
+  const nx = fc.x * 0.7, ny = fc.y - 1.1, nz = fc.z * 0.7;
+  const nLen = Math.hypot(nx, ny, nz);
+  const ux = nx / nLen, uy = ny / nLen, uz = nz / nLen;
+  let tx = -uz, ty = 0, tz = ux;
+  const tLen = Math.hypot(tx, ty, tz) || 1;
+  tx /= tLen; tz /= tLen;
+  const bx = uy * tz - uz * ty, by = uz * tx - ux * tz, bz = ux * ty - uy * tx;
+
+  for (let p = 0; p < 5; p++) {
+    const baseA = fc.rot + (p * Math.PI * 2) / 5;
+    for (let rad = 0.06; rad <= 0.36; rad += 0.055) {
+      const spread = Math.sin((rad / 0.36) * Math.PI) * 0.42;
+      for (let w = -spread; w <= spread; w += 0.13) {
+        if (rad > 0.28 && Math.abs(w) < 0.07) continue;
+        const a = baseA + w;
+        const lx = Math.cos(a) * rad, ly = Math.sin(a) * rad, lz = rad * 0.25;
+        const px = fc.x + tx * lx + bx * ly + ux * lz;
+        const py = fc.y + ty * lx + by * ly + uy * lz;
+        const pz = fc.z + tz * lx + bz * ly + uz * lz;
+        const ratio = rad / 0.36;
+        pts.push({
+          x: px, y: py, z: pz,
+          c: ratio < 0.35 ? '#d6336c' : ratio < 0.75 ? '#ff8fab' : '#ffd6e0',
+          ch: ratio < 0.35 ? '#' : ratio < 0.75 ? '*' : '+',
+          size: 1
+        });
+      }
+    }
+  }
+  pts.push({ x: fc.x + ux * 0.05, y: fc.y + uy * 0.05, z: fc.z + uz * 0.05, c: '#ffe066', ch: '@', size: 1.1 });
+});
+
+// 2. Translucent wrapping paper
+for (let y = -0.95; y <= 1.85; y += 0.09) {
+  const r = y < 0.9 ? 1.55 - ((y + 0.95) / 1.85) * 1.28 : 0.27 + ((y - 0.9) / 0.95) * 0.65;
+  const step = Math.max(0.14, 0.25 / r);
+  for (let a = 0; a < Math.PI * 2; a += step) {
+    const fold = Math.sin(a * 6 + y * 2) * 0.06;
+    pts.push({
+      x: Math.cos(a) * (r + fold),
+      y: y,
+      z: Math.sin(a) * (r + fold),
+      c: Math.abs(fold) > 0.04 ? 'rgba(215, 230, 255, 0.75)' : 'rgba(155, 180, 235, 0.28)',
+      ch: Math.abs(fold) > 0.04 ? '/' : '.',
+      size: 0.9
+    });
+  }
+}
+
+// 3. Purple satin ribbon bow
+for (let t = 0; t < Math.PI * 2; t += 0.12) {
+  const bx = Math.sin(t) * 0.58;
+  const by = 0.92 + Math.sin(t * 2) * 0.18;
+  for (let dz = -0.05; dz <= 0.05; dz += 0.05) {
+    pts.push({ x: bx, y: by, z: 0.32 + dz, c: '#c77dff', ch: '%', size: 1.05 });
+  }
+}
+for (let d = 0; d <= 0.85; d += 0.06) {
+  [-1, 1].forEach(dir => {
+    pts.push({ x: dir * (0.08 + d * 0.45), y: 0.95 + d, z: 0.34, c: '#9d4edd', ch: '#', size: 1 });
+  });
+}
+
+// 4. Stars and falling petals
+const stars = Array.from({ length: 140 }, () => ({
+  x: (Math.random() - 0.5) * 12, y: (Math.random() - 0.5) * 9, z: 2 + Math.random() * 6, p: Math.random() * 6.28
+}));
+const falling = Array.from({ length: 30 }, () => ({
+  x: (Math.random() - 0.5) * 5, y: (Math.random() - 0.5) * 5, z: (Math.random() - 0.5) * 4, sp: 0.01 + Math.random() * 0.015
+}));
+
+function render(now) {
+  const t = now * 0.001;
+  ctx.fillStyle = '#030308';
+  ctx.fillRect(0, 0, W, H);
+
+  // Draw stars and moon
+  stars.forEach(s => {
+    const a = 0.3 + 0.7 * Math.abs(Math.sin(t * 1.5 + s.p));
+    ctx.fillStyle = `rgba(210, 225, 255, ${a})`;
+    ctx.fillText('.', W * 0.5 + (s.x / s.z) * scale * 2.2, H * 0.45 + (s.y / s.z) * scale * 2.2);
+  });
+
+  const mx = W * 0.82, my = H * 0.15, mr = scale * 0.28;
+  for (let dy = -mr; dy <= mr; dy += 6) {
+    for (let dx = -mr; dx <= mr; dx += 5) {
+      const d = Math.hypot(dx, dy);
+      if (d < mr) {
+        ctx.fillStyle = d < mr * 0.7 ? '#fffbe6' : 'rgba(255, 250, 210, 0.35)';
+        ctx.fillText(d < mr * 0.6 ? '@' : '.', mx + dx, my + dy);
+      }
+    }
+  }
+
+  // 3D rotation of the bouquet
+  const rotY = Math.sin(t * 0.7) * 0.75;
+  const rotX = 0.28 + Math.sin(t * 0.5) * 0.08;
+  const cosY = Math.cos(rotY), sinY = Math.sin(rotY);
+  const cosX = Math.cos(rotX), sinX = Math.sin(rotX);
+
+  const projected = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    const x1 = p.x * cosY - p.z * sinY;
+    const z1 = p.z * cosY + p.x * sinY;
+    const y2 = p.y * cosX - z1 * sinX;
+    const z2 = z1 * cosX + p.y * sinX + 4.2;
+
+    const fov = 4.2 / z2;
+    projected.push({
+      sx: W * 0.5 + x1 * scale * fov,
+      sy: H * 0.44 + y2 * scale * fov,
+      z: z2, c: p.c, ch: p.ch
+    });
+  }
+
+  // Depth sorting (Z-Buffer)
+  projected.sort((a, b) => b.z - a.z);
+  for (let i = 0; i < projected.length; i++) {
+    const p = projected[i];
+    ctx.fillStyle = p.c;
+    ctx.fillText(p.ch, p.sx, p.sy);
+  }
+
+  // Falling petals
+  falling.forEach((f, idx) => {
+    f.y += f.sp;
+    f.x += Math.sin(t + idx) * 0.008;
+    if (f.y > 2.5) f.y = -2.5;
+    const fov = 4.2 / (f.z + 4.2);
+    ctx.fillStyle = '#ffb3c6';
+    ctx.fillText('*', W * 0.5 + f.x * scale * fov, H * 0.45 + f.y * scale * fov);
+  });
+
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
